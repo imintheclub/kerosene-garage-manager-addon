@@ -415,9 +415,11 @@ void tick(void*, double dt) {
     garage::tick();
     const bool presets = versions::drawn && (api->get_state(api->context) & KEROSENE_STATE_MENU_OPEN);
     versions::drawn = false;
-    if (!motor::busy() && !presets && !automatic && !access::nearby::enabled && !access::pending.target.valid() && !traffic::active.valid()) return;
+    if (!versions::boost.vehicle.valid() && !motor::busy() && !presets && !automatic && !access::nearby::enabled && !access::pending.target.valid() && !traffic::active.valid()) return;
     auto p = playerPed();
     auto v = seated(p);
+    if (motor::busy()) versions::boost = {};
+    else versions::checkBoost(p, v, dt);
     if (presets) versions::update(v, dt);
     traffic::tick(p, v, dt);
     access::nearby::tick(p, v, dt);
@@ -427,6 +429,7 @@ void tick(void*, double dt) {
 }
 void turnOff(void*, const KeroEventV1*) {
     access::pending = {};
+    versions::boost = {};
     motor::cancel();
     traffic::disable();
     access::nearby::toggle(nullptr,0);
@@ -448,14 +451,14 @@ void util::log(const char* format, ...) {
     if (api->log) api->log(api->context, KEROSENE_LOG_INFO, text);
 }
 
-KEROSENE_ADDON_MANIFEST("local.rare-rides", "Rare Rides", "2.0.1", 2);
+KEROSENE_ADDON_MANIFEST("local.rare-rides", "Rare Rides", "2.2.0", 2);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     out->abi_major = 1;
     out->abi_minor = 2;
     snprintf(out->id, sizeof out->id, "local.rare-rides");
     snprintf(out->name, sizeof out->name, "Rare Rides");
-    snprintf(out->version, sizeof out->version, "2.0.1");
+    snprintf(out->version, sizeof out->version, "2.2.0");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a) {

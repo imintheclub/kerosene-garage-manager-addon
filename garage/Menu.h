@@ -108,6 +108,44 @@ void loadVehicle(bool apply) {
         motor::start(std::move(*r.vehicle),target);
     });
 }
+// The callback is on the UI fiber. Only the worker touches the garage index.
+void KEROSENE_CALL quickSave(void*, KeroHotkey, uint32_t event) {
+    if (event != KEROSENE_HOTKEY_DOWN) return;
+    if (!ui.initialized || ui.pending || motor::busy()) return report("Garage busy. Try saving again.");
+    try {
+        auto record=motor::capture();
+        const auto query=ui.page.query;
+        request([record,query](Store& db) mutable {
+            const auto base=record.name;
+            for (unsigned n=2; db.collision("",record.name); ++n)
+                record.name=base+" ("+std::to_string(n)+")";
+            db.save("",record);
+            Reply reply;
+            reply.page=db.browse(query);
+            reply.vehicle=std::move(record);
+            return reply;
+        },[](Reply&& reply) {
+            receive(std::move(reply.page));
+            report("Saved to Garage root: %s%s",reply.vehicle->name.c_str(),
+                   reply.vehicle->complete?"":" (partial capture)");
+        });
+    } catch (const std::exception& ex) { report("%s",ex.what()); }
+}
+void registerQuickSave() {
+    if (!KEROSENE_API_HAS(api,register_hotkey) || !api->register_hotkey) return;
+    KeroHotkeyDescV1 desc{};
+    desc.size=sizeof(desc);
+    desc.id="save-root";
+    desc.name="Save Car to Garage Root";
+    desc.description="Save a new copy of the occupied vehicle. Duplicate names are numbered.";
+    desc.pad=KEROSENE_PAD_R3 | KEROSENE_PAD_LEFT;
+    desc.flags=KEROSENE_HOTKEY_IN_VEHICLE | KEROSENE_HOTKEY_KEEP_FROM_GAME;
+    desc.callback=quickSave;
+    auto hotkey=api->register_hotkey(api->context,&desc);
+    if (!hotkey) return report("Garage hotkey unavailable. Check Kerosene hotkey limits.");
+    if (KEROSENE_API_HAS(api,add_hotkey_row) && api->add_hotkey_row)
+        api->add_hotkey_row(api->context,ui.options,hotkey);
+}
 void saveAs() {
     if (motor::busy()) return report("Wait until restoration finishes.");
     ui.captured=motor::capture();
@@ -371,6 +409,7 @@ void init(KeroMenu mainPage) {
         auto home=fs::path(local)/L"RareRides";
 #endif
         ui.worker=std::make_unique<Worker>(home);
+        registerQuickSave();
         refresh();
     } catch(const std::exception& ex) { ui.redraw=true; report("%s",ex.what()); }
     render();

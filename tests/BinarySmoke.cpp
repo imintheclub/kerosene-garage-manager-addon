@@ -43,7 +43,7 @@ int main() {
     auto query=get<KeroseneAddonInfoFn>(lib,"kerosene_addon_info");
     KeroseneAddonInfoV1 info{};
     info.size=sizeof(info);
-    assert(!query(&info) && info.abi_minor==2 && !strcmp(info.id,"local.rare-rides") && !strcmp(info.version,"2.0.1"));
+    assert(!query(&info) && info.abi_minor==2 && !strcmp(info.id,"local.rare-rides") && !strcmp(info.version,"2.2.0"));
     KeroseneApiV1 a{};
     a.size=offsetof(KeroseneApiV1,get_workshop_info);
     a.abi_major=1; a.abi_minor=2;

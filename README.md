@@ -1,8 +1,10 @@
-# Rare Rides 2.0.1 for Darner
+# Rare Rides 2.2.0 for Darner
 
 Open **Kerosene → Addons → Rare Rides → Garage Manager** in offline story mode. The addon targets Xbox Series 1.0.2.1, build 1794606036. It uses the Kerosene 1.2 addon API with the installed customized Kerosene 0.14.5-alpha and ViceHook 0.29.2. All controls live in Kerosene.
 
 ## Garage Manager
+
+With the menu closed, press **R3 + D-pad Left** together in a vehicle to save a new copy in the garage root. The file uses the vehicle display name and adds (2), (3) and so on for duplicates. A partial capture is labeled in the notification. Change the shortcut under **Garage Options** or **Settings > Hotkeys > Addon Hotkeys > Save Car to Garage Root** on Kerosene API 1.3 or later.
 
 - **Save Current Vehicle** captures the occupied vehicle at the moment you select it. Edit **Vehicle Name** or keep the suggested display name, then choose **Save**. Name collisions in the same folder require confirmation. A partial capture needs a new name and confirmation. If no parts can be read, saving stops.
 - **Delete Current Vehicle** removes the car you are driving from the world. Stop, make sure there are no passengers, select the action and confirm the model. Rare Rides asks you to exit automatically and waits for the vehicle to be empty. You can use this on a leftover spawn or a street car. Avoid vehicles needed by a mission. Saved garage builds are unaffected.
@@ -25,7 +27,13 @@ To back up, close Darner and copy the entire `%LOCALAPPDATA%\RareRides` director
 
 ## Existing controls
 
-**Vehicle Presets** lists named versions and detected presets for the current kit. Get in the driver seat to apply one. Save your build first, as presets can replace parts and paint. The list retains discoveries from other kits on the same car. **Refresh** rescans. Three known body-removing presets stay excluded. The request message confirms dispatch only.
+**Vehicle Presets** shows the current model's entries from Leonida v0.7 (3,879 named presets across 327 models) plus unique live discoveries. **Refresh** scans the fitted kit and keeps earlier discoveries on the same car. Names are as stored, including any abbreviations. The ID distinguishes identical labels. Sit in the driver seat and save your build first. Presets can replace parts and paint. A request message confirms dispatch only.
+
+Each manual preset application also requests the standard Nitrous Boost part. Rare Rides checks the fitted parts for about a second and retries if needed while you remain in the driver seat. Unsupported vehicles can reject the part. This does not enable unlimited nitrous or change saved garage restoration.
+
+**[Bodyless]** marks two Stockade presets and Tempesta Style 16. Choose **Cancel** or **Apply anyway**. These can remove the vehicle body. Automatic garage restoration still skips these IDs.
+
+The compiled catalog needs no Leonida installation. To regenerate versions.inc after building, run python -B import_presets.py with the path to Leonida-v0.7-VODKA.zip, then rebuild. The importer checks the database digest and maps 304 models by shared hashes and 23 by vehicle labels and model order.
 
 **Steal Unstealable Cars** starts off and remembers its saved value. On foot, stand by a slow or stopped vehicle within 4.5 m, pause near the door and use normal entry. Rare Rides also checks the game's entry target and starts the engine after assisted entry. When you move away or disable it, recognized locks on unclaimed cars are restored if unchanged. The two entry permissions have no reliable getters and may persist until despawn. Scripted cars may still refuse.
 
@@ -45,7 +53,7 @@ The existing Steal and tracker preferences retain their exact Kerosene keys. Ker
 
 To roll back, close Darner and restore your previous binary. To uninstall, move the active file out of mods. Both operations preserve garage data.
 
-The optional [PowerShell 7 upgrade script](Install.ps1) is specific to the verified 2.0.0 installation. It requires an existing `backup-2.0.0\RareRides.asi` matching the hash in the script. This backup is local. Use `.\Install.ps1` to upgrade that installation or `.\Install.ps1 -Rollback` to restore 2.0.0 while the matching 2.0.1 build remains available.
+The optional [PowerShell 7 upgrade script](Install.ps1) is specific to the verified 2.1.0 installation. It requires an existing `backup-2.1.0\RareRides.asi` matching the hash in the script. This backup is local. Use `.\Install.ps1` to upgrade that installation or `.\Install.ps1 -Rollback` to restore 2.1.0 while the matching 2.2.0 build remains available.
 
 ## Build and verification
 

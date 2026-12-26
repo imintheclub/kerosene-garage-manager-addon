@@ -262,10 +262,27 @@ void run(KeroseneApiV1& a) {
     click("Forest"); assert(job);
     kerosene_addon_shutdown(); complete(); assert(!mine);
     rows.clear(); pages.clear();
+    static KeroHotkeyFn shortcut;
+    a.size=sizeof(a); a.abi_minor=3;
+    a.register_hotkey=[](void*,const KeroHotkeyDescV1* desc) {
+        assert(desc->pad==(KEROSENE_PAD_R3|KEROSENE_PAD_LEFT));
+        assert(desc->flags==(KEROSENE_HOTKEY_IN_VEHICLE|KEROSENE_HOTKEY_KEEP_FROM_GAME));
+        shortcut=desc->callback; return 1u;
+    };
     assert(kerosene_addon_init(&a)==KEROSENE_OK); pump();
     assert(!garage::ui.manage && garage::ui.page.total==1);
     click("Refresh Garage",3);
     assert(!garage::ui.pending);
+    assert(shortcut);
+    click("Favorites  >");
+    state=0; mine=3; vehicleKey=0xD13C87879EDBAE35ull; parts={12,23}; slots={{11,12},{13,0}};
+    shortcut(nullptr,1,KEROSENE_HOTKEY_REPEATED); assert(!garage::ui.pending);
+    shortcut(nullptr,1,KEROSENE_HOTKEY_DOWN); pump();
+    shortcut(nullptr,1,KEROSENE_HOTKEY_DOWN); pump();
+    assert(garage::ui.page.query.dir=="Favorites");
+    assert(rr::fs::exists(tmp/"Garage"/"Comet (1988).rrcar"));
+    assert(rr::fs::exists(tmp/"Garage"/"Comet (1988) (2).rrcar"));
+    std::cout<<"PASS quick save from Favorites to root with unique names.\n";
     kerosene_addon_shutdown();
     assert(tmp.parent_path()==base && tmp.filename().u8string().find("rr-ui-")==0);
     rr::fs::remove_all(tmp);

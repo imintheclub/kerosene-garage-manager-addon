@@ -11,7 +11,8 @@
 namespace mock {
 uint64_t id, args[32], result[2], mine, driver, removed, opened, warp, leave;
 int used;
-uint32_t applied, state;
+uint32_t applied, state, boostCalls;
+bool boostFitted;
 uint64_t vehicleKey=42;
 uint64_t presets[8]={0,0,4,0,0,0x123400001234ull,0x691E2C3B};
 std::vector<std::pair<KeroActionFn,void*>> actions;
@@ -34,7 +35,7 @@ int washes{}, repairs{}, lists{};
 uint64_t erasedCar{}, worldDeleted{}, otherDriver{};
 int claimed{}, removeCalls{};
 }
-BOOL nativeExists(uint64_t id) { assert(mock::garageMode || id == traffic::pairNative || id==versions::possible || id==versions::apply); return mock::supported; }
+BOOL nativeExists(uint64_t id) { assert(mock::garageMode || id == traffic::pairNative || id==versions::fitPart || id==versions::possible || id==versions::apply); return mock::supported; }
 int calls=0,inspections=0;
 void nativeInit(uint64_t id) { ++calls; mock::id = id; mock::used = 0; }
 void nativePush64(uint64_t x) { assert(mock::used<32); mock::args[mock::used++] = x; }
@@ -50,6 +51,9 @@ uint64_t* nativeCall() {
         case 0xE5D157829F6B52FEull: result[0] = mine; result[1]=garageMode && mine>10?867:0; break;
         case 0x6DEF2C9A2589560Cull: result[0] = vehicleKey; break;
         case versions::possible: assert(used==3); *reinterpret_cast<uint64_t*>(args[2]) = reinterpret_cast<uint64_t>(presets); break;
+        case versions::fitPart:
+            assert(applied && a==mine && used==4 && args[2]==versions::nitrous && !args[3]);
+            boostFitted=true; ++boostCalls; break;
         case versions::apply: assert(used==3); applied = uint32_t(args[2]); break;
         case 0x7DDC3C721FC840F9ull:
             assert(used == 5 && args[4] == TRUE && a != args[2]);
@@ -108,6 +112,7 @@ int getVehicleParts(Vehicle, uint32_t* ids, int) {
     if (mock::garageMode) {
         std::copy(mock::parts.begin(),mock::parts.end(),ids); return int(mock::parts.size());
     }
+    if (mock::boostFitted) { ids[0]=versions::nitrous; return 1; }
     ids[0] = 22; ids[1] = mock::tracker;
     return mock::tracker ? 2 : 1;
 }
@@ -173,7 +178,7 @@ int main() {
     a.menu_clear = [](void*,KeroMenu){actions.clear();return 0;};
     a.add_action = [](void*,KeroMenu,const char* name,const char*,KeroActionFn fn,void* data) {
         if (fn==versions::selectPreset) { actions.emplace_back(fn,data); return 1u; }
-        if (fn==versions::refresh) return 1u;
+        if (fn==versions::cancel || fn==versions::confirm || fn==versions::refresh) return 1u;
         assert(std::string(name) == "Take Driver Seat"); menuTake=fn; return 1u;
     };
     a.add_info = [](void*,KeroMenu,const char*,const char*,KeroTextFn,void*){return 1u;};
@@ -253,10 +258,55 @@ int main() {
     action.first(action.second); assert(!applied);
     driver=1; mine=3; action.first(action.second); assert(!applied);
     mine=2; action.first(action.second); assert(applied==0x1234);
+    assert(boostCalls==1);
+    boostFitted=false; // simulate a late preset replacing the boost part
+    state=0; frame(nullptr,0.25); assert(boostCalls==2 && boostFitted);
+    frame(nullptr,0.4); frame(nullptr,0.4);
+    assert(boostCalls==2 && !versions::boost.vehicle.valid());
+    state=KEROSENE_STATE_MENU_OPEN;
     vehicleKey=0xE72C86983FEF4C16ull; versions::drawn=true; frame(nullptr,1);
-    assert(actions.size()==7);
-    actions.front().first(actions.front().second); assert(applied==0x25A217E7);
+    assert(actions.size()==11); // ten Lowline presets plus one unique live discovery
+    // Render every catalog model and check the union with the mock live result.
+    size_t catalogRows=0, modelCount=0;
+    uint64_t previousKey=0;
+    for (const auto& entry : versions::catalog) {
+        if (entry.key==previousKey) continue;
+        previousKey=vehicleKey=entry.key;
+        ++modelCount;
+        versions::drawn=true; frame(nullptr,1);
+        size_t count=0;
+        for (const auto& row : versions::catalog) if (row.key==vehicleKey) {
+            assert(row.title[0] && row.hash);
+            assert(uintptr_t(actions.at(count++).second)==row.hash);
+        }
+        assert(actions.size()==count+1 && uintptr_t(actions.back().second)==0x1234);
+        catalogRows+=count;
+    }
+    assert(modelCount==327 && catalogRows==3879);
+    vehicleKey=0xE72C86983FEF4C16ull; versions::drawn=true; frame(nullptr,1);
+    auto choose = [](uint32_t presetId) {
+        for (auto a : actions) if (uintptr_t(a.second)==presetId) { a.first(a.second); return; }
+        assert(false);
+    };
+    choose(0x25A217E7); assert(applied==0x25A217E7);
+    vehicleKey=0xD13C87879EDBAE35ull; versions::drawn=true; frame(nullptr,1);
+    choose(0x71FA6E48); assert(applied==0x71FA6E48); // Capri Musician
+    for (uint32_t presetId : {0x526BC3A0u,0x6459677Bu,0x691E2C3Bu}) {
+        vehicleKey=presetId==0x691E2C3B ? 0xC5DFEB180225A12Aull : 0xBD6121AD56729DC4ull;
+        versions::drawn=true; frame(nullptr,1);
+        applied=0; auto beforeBoost=boostCalls;
+        choose(presetId); assert(!applied && versions::pending==presetId);
+        versions::cancel(nullptr);
+        auto data=reinterpret_cast<void*>(uintptr_t(presetId));
+        versions::confirm(data); assert(!applied);
+        choose(presetId); mine=3; versions::confirm(data); assert(!applied);
+        mine=2; choose(presetId); versions::confirm(data);
+        assert(boostCalls==beforeBoost+1);
+        assert(applied==presetId && !versions::pending && !reader::safePreset(presetId));
+    }
+    boostFitted=false; auto lastBoost=boostCalls;
     mine=0; versions::drawn=true; frame(nullptr,1); assert(actions.empty());
+    assert(lastBoost==boostCalls && !versions::boost.vehicle.valid());
     tracking::toggle(nullptr,1);
     tracker=0; mine=2; calls=inspections=0;
     for(int k=0;k<600;++k) frame(nullptr,1./60);
