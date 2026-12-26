@@ -1,0 +1,38 @@
+# Local builds and tool output
+/build/
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.asi
+*.dll
+*.exe
+*.res
+__pycache__/
+*.pyc
+.vs/
+
+# Rollbacks, runtime state and personal garages
+/backup-*/
+/Darner-saves-*/
+/Saves/
+/Recycle/
+*.bak
+*.tmp
+*.log
+*.ini
+*.zip
+*.rrcar
+!/resources/SeedVehicle.rrcar
+.rr-initialized
+*.env
+.env.*
+
+# Historical import reports, private research and the separate replay addon
+/Kerosene Garage.html
+/Kerosene Garage.md
+/GARAGE.md
+/RESEARCH.md
+/research/
+/replay/
