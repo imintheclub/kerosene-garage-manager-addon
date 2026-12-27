@@ -74,11 +74,12 @@ bool boolean(const Value& obj,const char* key) {
     require(v && v->type==Value::Bool, "Invalid record flag.");
     return v->b;
 }
-Metadata fields(const Value& obj) {
+Metadata fields(const Value& obj,bool child=false) {
     std::set<string> keys;
     for (const auto& field : obj.obj)
         require(keys.insert(field.first).second, "Duplicate field.");
-    require(number(obj,"formatVersion")==1, "Unsupported .rrcar version.");
+    auto version=number(obj,"formatVersion");
+    require(version==1 || (!child && version==2), "Unsupported .rrcar version.");
     Metadata m;
     m.id=obj.s("id");
     require(m.id.size()==36, "Invalid vehicle ID.");
@@ -103,7 +104,7 @@ Metadata fields(const Value& obj) {
     m.favorite=boolean(obj,"favorite");
     m.complete=boolean(obj,"complete");
     m.partCount=size_t(number(obj,"partCount"));
-    require(m.partCount>0 && m.partCount<=1536, "Invalid part count.");
+    require((child || m.partCount>0) && m.partCount<=1536, "Invalid part count.");
     return m;
 }
 }
@@ -112,10 +113,10 @@ size_t Record::count() const {
     if (slots) for (auto [slot,part] : *slots) n+=part!=0;
     return n;
 }
-string encode(const Record& r) {
+static json::Value writeRecord(const Record& r) {
     using V=json::Value;
     V o=V::object();
-    o.set("formatVersion",V::number(1));
+    o.set("formatVersion",V::number(r.rig.empty()?1:2));
     o.set("id",V::string(r.id));
     o.set("name",V::string(r.name));
     o.set("model",V::string(r.model));
@@ -136,13 +137,43 @@ string encode(const Record& r) {
     auto& a=o.set("looseParts",V::array());
     for (auto part : r.loose) a.arr.push_back(V::string(hex(part)));
     if (!r.metadata.empty()) require(json::parse(r.metadata,&o.set("metadata",V::object())), "Invalid metadata.");
-    return json::write(o);
+    if (!r.rig.empty()) {
+        auto& rig=o.set("rig",V::array());
+        for (auto& child:r.rig) {
+            require(child.rig.empty(),"Nested trailer.");
+            auto item=writeRecord(child);
+            auto& pose=item.set("pose",V::array());
+            for (float n:{child.x,child.y,child.z,child.pitch,child.roll,child.yaw})
+                pose.arr.push_back(V::number(n));
+            rig.arr.push_back(std::move(item));
+        }
+    }
+    return o;
 }
-Record decode(const string& s) {
-    json::Value obj;
-    require(s.size()<=fileLimit && json::parse(s,&obj), "Malformed .rrcar JSON.");
+string encode(const Record& r) { return json::write(writeRecord(r)); }
+static Record readRecord(const json::Value& obj,bool child) {
     Record r;
-    static_cast<Metadata&>(r)=fields(obj);
+    static_cast<Metadata&>(r)=fields(obj,child);
+    auto rig=obj.get("rig");
+    require((number(obj,"formatVersion")==2)==bool(rig),"Invalid trailer format.");
+    if (rig) {
+        require(rig->type==Value::Array && !rig->arr.empty() && rig->arr.size()<=maxRig,"Invalid trailer list.");
+        for (auto& item:rig->arr) {
+            auto c=readRecord(item,true);
+            require(c.gameBuild==r.gameBuild && (!r.complete || c.complete),"Inconsistent trailer record.");
+            r.rig.push_back(std::move(c));
+        }
+    }
+    if (child) {
+        auto& pose=obj.list("pose");
+        require(pose.size()==6,"Invalid trailer position.");
+        size_t i=0;
+        for (auto p:{&r.x,&r.y,&r.z,&r.pitch,&r.roll,&r.yaw}) {
+            auto& n=pose[i++];
+            require(n.type==Value::Number && std::abs(n.num)<=(i<=3?40:7),"Invalid trailer transform.");
+            *p=float(n.num);
+        }
+    }
     r.kit=uint32_t(hashValue(obj.s("kit")));
     r.preset=uint32_t(hashValue(obj.s("preset")));
     std::set<uint32_t> parts;
@@ -169,6 +200,11 @@ Record decode(const string& s) {
         r.metadata=json::write(*data,false);
     }
     return r;
+}
+Record decode(const string& s) {
+    json::Value obj;
+    require(s.size()<=fileLimit && json::parse(s,&obj), "Malformed .rrcar JSON.");
+    return readRecord(obj,false);
 }
 Metadata summary(const string& s) {
     // Read the small prefix our writer emits. No construction of slot or part

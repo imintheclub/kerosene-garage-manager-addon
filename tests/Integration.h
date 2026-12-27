@@ -51,8 +51,10 @@ void setValue(string label,int n,unsigned page=2) {
     auto row=find(label,page); assert(row.value); row.value(row.data,n); pump();
 }
 void complete() {
-    if (job) { auto fn=job; job=nullptr; inJob=true; fn(token); inJob=false; }
-    for(int i=0;i<500 && motor::busy();++i) frame(nullptr,0.05);
+    for(int i=0;i<500 && (job || motor::busy());++i) {
+        if (job) { auto fn=job; job=nullptr; inJob=true; fn(token); inJob=false; }
+        if (motor::busy()) frame(nullptr,0.05);
+    }
     assert(!motor::busy());
 }
 void setup(KeroseneApiV1& a) {
@@ -88,7 +90,7 @@ void setup(KeroseneApiV1& a) {
         assert(!job); job=fn; token=data; return 0;
     };
     a.spawn_vehicle=[](void*,uint64_t key,float x,float y,float z,float h,uint64_t* out) {
-        assert(inJob && x==1 && y>2 && z>=3 && h==0 && key==vehicleKey);
+        assert(inJob && (x==1 || (x==9 && !motor::work.record.rig.empty())) && y>=2 && z>=3 && h==0 && key==vehicleKey);
         if (spawnCode) return spawnCode;
         ++spawns; out[0]=uint64_t(10+spawns); out[1]=867;
         slots={{11,0},{13,14},{0x9BBFB64C,0},{rr::dirt,0x58B554BC}};
@@ -283,6 +285,42 @@ void run(KeroseneApiV1& a) {
     assert(rr::fs::exists(tmp/"Garage"/"Comet (1988).rrcar"));
     assert(rr::fs::exists(tmp/"Garage"/"Comet (1988) (2).rrcar"));
     std::cout<<"PASS quick save from Favorites to root with unique names.\n";
+    hitch={4,0}; numCars=6;
+    assert(!motor::saveRig && motor::capture().rig.empty());
+    setValue("Save Trailer and Cargo",1,3);
+    auto rig=motor::capture();
+    assert(rig.rig.size()==3 && rig.rig.front().y==-5 && rig.rig.back().z==1);
+    shortcut(nullptr,1,KEROSENE_HOTKEY_DOWN); pump();
+    {
+        rr::Store disk(tmp);
+        disk.scan();
+        auto entry=disk.collision("","Comet (1988) (3)");
+        assert(entry && disk.load(*entry).rig.size()==3);
+    }
+    rig.id=rr::guid();
+    auto saved=rr::encode(rig);
+    auto loaded=rr::decode(saved);
+    assert(loaded.rig.size()==3 && loaded.rig[2].loose==rig.rig[2].loose && loaded.rig[0].y==-5);
+    rig.rig[1].z=100;
+    bool poseRejected=false;
+    try {rr::decode(rr::encode(rig));} catch(const std::exception&) {poseRejected=true;}
+    assert(poseRejected);
+    hitch={};
+    assert(motor::capture().rig.empty());
+    setValue("Save Trailer and Cargo",0,3);
+    int spawnBase=spawns;
+    motor::start(loaded); complete();
+    assert(spawns==spawnBase+4 && mine==uint64_t(spawnBase+11) && secured.size()==2 && hitch.a==mine+1);
+    assert(motor::previousMembers.size()==3);
+    failHitch=true;
+    auto oldCount=deleted.size();
+    motor::start(loaded); complete();
+    assert(mine==uint64_t(spawnBase+11) && deleted.size()==oldCount+2 && motor::previousMembers.size()==3);
+    failHitch=false;
+    loaded.rig.clear();
+    motor::start(loaded); complete();
+    assert(motor::previousMembers.empty() && deleted.back()==uint64_t(spawnBase+11));
+    std::cout<<"PASS trailer toggle, cargo detection, transforms, restore, driver and replacement.\n";
     kerosene_addon_shutdown();
     assert(tmp.parent_path()==base && tmp.filename().u8string().find("rr-ui-")==0);
     rr::fs::remove_all(tmp);

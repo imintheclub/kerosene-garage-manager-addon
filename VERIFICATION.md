@@ -1,4 +1,15 @@
-# Rare Rides 2.0.1 verification
+# Rare Rides 2.3.0 verification
+
+The compiled addon passed the simulated host and garage tests. A quick save with one attached vehicle and one loose vehicle reloaded from disk with both vehicles and the trailer. The simulation excluded a nearby car, rejected an invalid position, restored with the toggle off, kept the prior combination after a failed hitch and replaced it after a successful solo spawn. The storage tests passed with 10,000 records. The hard-link check was unavailable.
+
+## Trailer checks in Darner
+
+1. Check the log for 2.3.0. On level ground, hitch a compatible trailer and load a vehicle. Park another car beside it.
+2. Save under separate names with **Save Trailer and Cargo** off and on. Expect **Vehicle only** and then a trailer with one cargo vehicle. Check quick save as well.
+3. Restart and verify the setting persisted. Turn it off and spawn the combination in an open area. Check the hitch, cargo orientation, paint, steering through a turn and the absence of the parked car. Verify the solo save spawns alone.
+4. Repeat with an empty trailer and multiple loads. Check that a failed connection leaves the original setup intact.
+
+# Historical 2.0.1 verification
 
 ## Live checks still needed
 

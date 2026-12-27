@@ -1,10 +1,10 @@
-# Rare Rides vehicle format v1
+# Rare Rides vehicle formats v1 and v2
 
 Each `.rrcar` is a UTF-8 JSON object. [SeedVehicle.rrcar](resources/SeedVehicle.rrcar) is a complete example of a record with partial slot information. The addon never reads or writes `vehicles_saved.ini`. No external car library or sidecar is required.
 
 | Field | Meaning |
 |---|---|
-| `formatVersion` | Integer 1. Unsupported versions are skipped. |
+| `formatVersion` | Integer 1 for solo vehicles or 2 for combinations. Unsupported versions are skipped. |
 | `id` | Hyphenated GUID. Save and Copy allocate a new ID. Rename, Update and Move preserve it. |
 | `name` | Custom vehicle name. Used for new filenames. The browser reads this field even if Explorer changed the filename. |
 | `model`, `display` | Internal model code and optional display label. If the build catalog has no name, the fixed-width model key is the fallback. |
@@ -13,6 +13,7 @@ Each `.rrcar` is a UTF-8 JSON object. [SeedVehicle.rrcar](resources/SeedVehicle.
 | `created`, `modified` | UTC Unix milliseconds. Renaming and updating change modification time. Moving and starring preserve it. |
 | `favorite` | Boolean on the original file. Records stored directly in Favorites always appear there. |
 | `complete` | Whether capture obtained the kit, slot list, slot values and fitted parts. This measures observations, not visual fidelity. |
+| `rig` | Required for v2 only. The first record is the trailer followed by up to 16 cargo vehicles. Each uses v1 fields plus a six-number `pose` array with local XYZ in meters and relative Euler angles in radians. The trailer references the towing vehicle and cargo references the trailer. Children can have zero parts. No nesting. |
 | `partCount` | Count of nonzero slot values plus distinct loose parts. Checked on full load. |
 | `kit`, `preset` | Fixed-width 32-bit hashes. Zero means unknown or no recorded preset. |
 | `slots` | Optional object of slot hash to part hash. The absence of a slot means leave it unspecified. An explicit `"0x00000000"` requests removal of a live item from that slot. |

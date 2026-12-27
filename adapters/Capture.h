@@ -88,9 +88,13 @@ Snapshot snapshot(Vehicle v) {
 } // namespace reader
 
 namespace motor {
-rr::Record capture() {
-    auto v=seated(playerPed());
-    rr::require(v.valid(),"Sit in the vehicle to save first.");
+bool saveRig=false;
+bool hasTrailerQuery() { return nativeExists(0x613CF8BE307985DCull); }
+Vehicle trailerOf(Vehicle v) {
+    alignas(16) Vehicle trailer{};
+    return VEHICLE::GET_VEHICLE_TRAILER_VEHICLE(v,reinterpret_cast<Any>(&trailer)) ? trailer : Vehicle{};
+}
+rr::Record captureOne(Vehicle v,bool child=false) {
     rr::Record r;
     r.key=model(v);
     rr::require(r.key!=0,"Cannot identify this vehicle.");
@@ -99,10 +103,10 @@ rr::Record capture() {
     r.display=m?m->display:r.model;
     r.name=r.display;
     auto snapshot=reader::snapshot(v);
-    rr::require(!snapshot.fitted.empty() && car(v) && model(v)==r.key,"Cannot read fitted parts. Nothing saved.");
+    rr::require((child || !snapshot.fitted.empty()) && car(v) && model(v)==r.key,"Cannot read fitted parts. Nothing saved.");
     r.kit=snapshot.kit;
     r.preset=reader::knownPreset(v,r.key);
-    r.complete=snapshot.complete;
+    r.complete=snapshot.complete && !snapshot.fitted.empty();
     std::set<uint32_t> explicitParts;
     if (!snapshot.slots.empty()) {
         r.slots.emplace();
@@ -114,5 +118,49 @@ rr::Record capture() {
     for (auto part : snapshot.fitted) if (!explicitParts.count(part)) r.loose.push_back(part);
     r.partCount=r.count();
     return r;
+}
+rr::Record capture() {
+    auto tow=seated(playerPed());
+    rr::require(tow.valid(),"Sit in the vehicle to save first.");
+    auto r=captureOne(tow);
+    if (!saveRig) return r;
+    rr::require(hasTrailerQuery(),"Trailer detection unavailable.");
+    auto trailer=trailerOf(tow);
+    if (!trailer.valid()) return r;
+    rr::require(trailer!=tow && car(trailer),"Cannot identify trailer.");
+    for (auto id:{0xD3651963B68394E5ull,0x3CD34B701F635079ull,0x6B68FAC1EAB5C3ADull,0xB3C37BDC65DCFB59ull})
+        rr::require(nativeExists(id),"Cargo detection unavailable.");
+    auto add=[&](Vehicle v,Vehicle parent,Vector3 offset) {
+        rr::require(r.rig.size()<rr::maxRig,"Too many cargo vehicles.");
+        auto c=captureOne(v,true);
+        c.id=rr::guid();
+        c.created=c.modified=rr::now();
+        c.name=c.model;
+        c.x=offset.x; c.y=offset.y; c.z=offset.z;
+        auto a=ENTITY::GET_ENTITY_ROTATION(v,2), b=ENTITY::GET_ENTITY_ROTATION(parent,2);
+        c.pitch=a.x-b.x; c.roll=a.y-b.y; c.yaw=std::remainder(a.z-b.z,6.2831853f);
+        r.complete=r.complete && c.complete;
+        r.rig.push_back(std::move(c));
+    };
+    auto center=ENTITY::GET_ENTITY_COORDS(trailer,FALSE);
+    add(trailer,tow,ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(tow,center));
+    std::vector<Entity> pool(2048);
+    int n=worldGetAll(VH_WORLD_VEHICLES,pool.data(),int(pool.size()));
+    rr::require(n>0 && n<int(pool.size()),"Cannot scan trailer cargo.");
+    for (int i=0;i<n;++i) {
+        auto v=pool[i];
+        if (v==tow || v==trailer || !car(v) || distanceSquared(center,v)>1600.f) continue;
+        auto offset=ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS(trailer,ENTITY::GET_ENTITY_COORDS(v,FALSE));
+        // A loose load must touch the deck and be above its centerline.
+        if (ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(v,trailer) ||
+            (std::abs(offset.x)<=1.55f && offset.z>0 && ENTITY::IS_ENTITY_TOUCHING_ENTITY(v,trailer)))
+            add(v,trailer,offset);
+    }
+    rr::require(trailerOf(tow)==trailer,"Trailer changed. Save again.");
+    return r;
+}
+rr::string loadLabel(const rr::Record& r) {
+    if (r.rig.empty()) return "Vehicle only";
+    return "Trailer + "+std::to_string(r.rig.size()-1)+" cargo vehicle(s)";
 }
 } // namespace motor

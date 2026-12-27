@@ -33,7 +33,10 @@ struct Metadata {
     bool favorite{}, complete{};
     size_t partCount{};
 };
+constexpr size_t maxRig = 17; // trailer plus up to 16 cargo vehicles
 struct Record : Metadata {
+    std::vector<Record> rig; // first relative to tow vehicle, rest relative to trailer
+    float x{},y{},z{},pitch{},roll{},yaw{};
     uint32_t kit{}, preset{};
     std::optional<std::map<uint32_t,uint32_t>> slots;
     std::vector<uint32_t> loose;

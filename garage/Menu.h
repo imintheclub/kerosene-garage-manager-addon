@@ -126,7 +126,7 @@ void KEROSENE_CALL quickSave(void*, KeroHotkey, uint32_t event) {
             return reply;
         },[](Reply&& reply) {
             receive(std::move(reply.page));
-            report("Saved to Garage root: %s%s",reply.vehicle->name.c_str(),
+            report("Saved to Garage root: %s - %s%s",reply.vehicle->name.c_str(),motor::loadLabel(*reply.vehicle).c_str(),
                    reply.vehicle->complete?"":" (partial capture)");
         });
     } catch (const std::exception& ex) { report("%s",ex.what()); }
@@ -178,7 +178,7 @@ void saveNew() {
             edit([=](Store& db){ db.save(dir,r,existing?&*existing:nullptr); },"Vehicle saved.");
         };
         if (existing && !r.complete) return report("Partial capture. Choose a different name.");
-        if (existing) confirm("Replace "+existing->name+"?",commit);
+        if (existing) confirm("Replace "+existing->name+" ("+motor::loadLabel(r)+")?",commit);
         else if (!r.complete) confirm("Save partial capture? Missing kit or slots.",commit);
         else commit();
     });
@@ -188,7 +188,7 @@ void update() {
     auto r=motor::capture();
     if (!r.complete) return report("Incomplete capture. Use Save As with a new name.");
     auto e=ui.selected;
-    confirm("Replace "+e.name+" with "+r.display+"?",[e,r] {
+    confirm("Replace "+e.name+" with "+r.display+" ("+motor::loadLabel(r)+")?",[e,r] {
         edit([e,r](Store& db){ db.save(e.folder,r,&e); },"Saved build updated.");
     });
 }
@@ -234,8 +234,8 @@ void vehicleView() {
     auto e=ui.selected;
     header(e.name);
     button("Back to Garage",location(e.folder),back);
-    button("Spawn","Restore this vehicle and enter the driver seat.",[]{loadVehicle(false);});
-    button("Apply to Current Vehicle","Replace customization on the same model.",[e] {
+    button("Spawn","Restore this vehicle, saved trailer and cargo, then enter the driver seat.",[]{loadVehicle(false);});
+    button("Apply to Current Vehicle","Apply only the lead vehicle customization to the same model.",[e] {
         auto v=seated(playerPed());
         if (!v.valid() || model(v)!=e.key) return report("Sit in a matching vehicle first.");
         confirm("Replace current customization with "+e.name+"?",[v]{
@@ -326,7 +326,7 @@ void browser() {
     }
     pagination(p);
     header(std::to_string(p.total)+" vehicles");
-    check(api->add_link(api->context,ui.menu,"Garage Options","Refresh files or change spawn replacement.",ui.options));
+    check(api->add_link(api->context,ui.menu,"Garage Options","Change trailer saving, spawn replacement or refresh files.",ui.options));
 }
 void render() {
     failed=false;
@@ -348,6 +348,7 @@ void render() {
         break;
     case View::Save:
         header(ui.captured.display+"  |  "+std::to_string(ui.captured.count())+" parts");
+        header(motor::loadLabel(ui.captured));
         if (!ui.captured.complete) header("Partial capture - some slots unknown");
         input("Vehicle Name","Edit the suggested name.",ui.captured.name,[](string name){
             validateName(name); ui.captured.name=name;
@@ -394,6 +395,9 @@ void init(KeroMenu mainPage) {
     }
     auto toggle=api->add_toggle(c,ui.options,"Replace Previous Spawn","Remove the last empty Rare Rides spawn after driver entry, even if some parts did not restore.",
         1,[](void*,int32_t n){motor::replace=n!=0;},nullptr);
+    if (toggle && api->item_set_saved) api->item_set_saved(c,toggle,1);
+    toggle=api->add_toggle(c,ui.options,"Save Trailer and Cargo","Include the attached trailer and vehicles on it in new saves and updates. Off saves only your vehicle.",
+        0,[](void*,int32_t n){motor::saveRig=n!=0;},nullptr);
     if (toggle && api->item_set_saved) api->item_set_saved(c,toggle,1);
     api->add_action(c,ui.options,"Refresh Garage","Rebuild the index after Explorer changes.",[](void*) {
         if (!ui.pending) refresh();

@@ -1,8 +1,13 @@
-# Rare Rides 2.2.0 for Darner
+# Rare Rides 2.3.0 for Darner
 
 Open **Kerosene → Addons → Rare Rides → Garage Manager** in offline story mode. The addon targets Xbox Series 1.0.2.1, build 1794606036. It uses the Kerosene 1.2 addon API with the installed customized Kerosene 0.14.5-alpha and ViceHook 0.29.2. All controls live in Kerosene.
 
 ## Garage Manager
+
+**Garage Options → Save Trailer and Cargo** defaults to off. Turn it on before a named save, quick save or update to include the hitched trailer and up to 16 cargo vehicles. Park on level ground and check the cargo count. Vehicles directly attached to the trailer qualify. Loose vehicles must touch it with their center above it and within 1.55 m of its centerline. This estimate can miss loose loads or include a touching vehicle. A missing hitch gives a solo save. Updating with the option off replaces the entire saved combination with the towing vehicle alone.
+
+Spawn restores the saved combination even when the option is off. Leave room alongside you. Cargo is secured to the trailer on restore, including loose loads. Apply to Current Vehicle only changes the towing vehicle. Each member uses a Kerosene spawn slot. Trailer support is experimental and needs in-game verification.
+
 
 With the menu closed, press **R3 + D-pad Left** together in a vehicle to save a new copy in the garage root. The file uses the vehicle display name and adds (2), (3) and so on for duplicates. A partial capture is labeled in the notification. Change the shortcut under **Garage Options** or **Settings > Hotkeys > Addon Hotkeys > Save Car to Garage Root** on Kerosene API 1.3 or later.
 
@@ -53,7 +58,7 @@ The existing Steal and tracker preferences retain their exact Kerosene keys. Ker
 
 To roll back, close Darner and restore your previous binary. To uninstall, move the active file out of mods. Both operations preserve garage data.
 
-The optional [PowerShell 7 upgrade script](Install.ps1) is specific to the verified 2.1.0 installation. It requires an existing `backup-2.1.0\RareRides.asi` matching the hash in the script. This backup is local. Use `.\Install.ps1` to upgrade that installation or `.\Install.ps1 -Rollback` to restore 2.1.0 while the matching 2.2.0 build remains available.
+The optional [PowerShell 7 upgrade script](Install.ps1) is specific to the verified 2.2.0 installation. It requires an existing `backup-2.2.0\RareRides.asi` matching the hash in the script. This backup is local. Use `.\Install.ps1` to upgrade that installation or `.\Install.ps1 -Rollback` to restore 2.2.0 while the matching 2.3.0 build remains available.
 
 ## Build and verification
 

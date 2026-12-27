@@ -43,7 +43,7 @@ int main() {
     auto query=get<KeroseneAddonInfoFn>(lib,"kerosene_addon_info");
     KeroseneAddonInfoV1 info{};
     info.size=sizeof(info);
-    assert(!query(&info) && info.abi_minor==2 && !strcmp(info.id,"local.rare-rides") && !strcmp(info.version,"2.2.0"));
+    assert(!query(&info) && info.abi_minor==2 && !strcmp(info.id,"local.rare-rides") && !strcmp(info.version,"2.3.0"));
     KeroseneApiV1 a{};
     a.size=offsetof(KeroseneApiV1,get_workshop_info);
     a.abi_major=1; a.abi_minor=2;
@@ -75,7 +75,7 @@ int main() {
         assert(init(&a)==0 && tick && pages==4);
         for(int i=0; !indexed && i<3000; ++i) {tick(nullptr,0.02); Sleep(1);}
         assert(indexed && fs::exists(seed)==(run==0));
-        assert(persisted.size()==3 && persisted.count("Steal Unstealable Cars") &&
+        assert(persisted.size()==4 && persisted.count("Save Trailer and Cargo") && persisted.count("Steal Unstealable Cars") &&
             persisted.count("Remove Trackers on Entry") && persisted.count("Replace Previous Spawn"));
         unsigned old=items;
         for (int i=0;i<10000;++i) tick(nullptr,0.016);

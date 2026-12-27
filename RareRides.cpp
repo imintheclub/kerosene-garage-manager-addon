@@ -451,14 +451,14 @@ void util::log(const char* format, ...) {
     if (api->log) api->log(api->context, KEROSENE_LOG_INFO, text);
 }
 
-KEROSENE_ADDON_MANIFEST("local.rare-rides", "Rare Rides", "2.2.0", 2);
+KEROSENE_ADDON_MANIFEST("local.rare-rides", "Rare Rides", "2.3.0", 2);
 extern "C" {
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_info(KeroseneAddonInfoV1* out) {
     out->abi_major = 1;
     out->abi_minor = 2;
     snprintf(out->id, sizeof out->id, "local.rare-rides");
     snprintf(out->name, sizeof out->name, "Rare Rides");
-    snprintf(out->version, sizeof out->version, "2.2.0");
+    snprintf(out->version, sizeof out->version, "2.3.0");
     return KEROSENE_OK;
 }
 KEROSENE_EXPORT int32_t KEROSENE_CALL kerosene_addon_init(const KeroseneApiV1* a) {

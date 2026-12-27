@@ -17,6 +17,9 @@ uint64_t vehicleKey=42;
 uint64_t presets[8]={0,0,4,0,0,0x123400001234ull,0x691E2C3B};
 std::vector<std::pair<KeroActionFn,void*>> actions;
 bool present = true, supported = true, shown = false, failPool = false, reserved = false;
+Vehicle hitch{};
+bool failHitch{};
+std::vector<uint64_t> secured;
 int scans = 0, numCars = 2;
 std::vector<std::pair<uint64_t,uint64_t>> pairs;
 KeroToggleFn menuTraffic;
@@ -44,6 +47,24 @@ uint64_t* nativeCall() {
     result[0] = result[1] = 0;
     auto a = args[0];
     switch(id) {
+        case 0x613CF8BE307985DCull:
+            *reinterpret_cast<Vehicle*>(args[2])=hitch;
+            result[0]=hitch.valid(); break;
+        case 0x7423906E9A963923ull: if (!failHitch) hitch={args[2],args[3]}; break;
+        case 0x54F86920946442C7ull:
+            assert(args[2]==hitch.a && args[3]==hitch.b);
+            secured.push_back(a); break;
+        case 0x6B68FAC1EAB5C3ADull:
+            result[0]=a==5 || std::find(secured.begin(),secured.end(),a)!=secured.end(); break;
+        case 0xB3C37BDC65DCFB59ull: result[0]=a==6; break;
+        case 0xD3651963B68394E5ull: {
+            Vector3 local{0,a==3?-5.f:1.f,1.f,0};
+            memcpy(result,&local,sizeof local); break;
+        }
+        case 0x4F1ED7B7E7660CD7ull: {
+            Vector3 world{1,4,3,0};
+            memcpy(result,&world,sizeof world); break;
+        }
         case 0x6471F11FF69D8A77ull: result[0] = 1; break;
         case 0xD1F0E9882BD42914ull: result[0] = a && (a != 2 || present) && a!=erasedCar; break;
         case 0xA03313B33C26950Bull: result[0] = a >= 2 && a < 100; break;

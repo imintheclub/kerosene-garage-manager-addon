@@ -1,7 +1,11 @@
 #pragma once
 namespace motor {
 enum class Stage { Idle, Queued, Init, Kit, Slots, Loose, Verify, Seat, ExitForDeletion };
+struct Owned { Vehicle vehicle{}; uint64_t key{}; };
 struct Request {
+    rr::Record root;
+    std::vector<Owned> members;
+    bool rigPartial{};
     Stage stage{};
     Ped player{};
     Vehicle original{}, target{};
@@ -13,15 +17,29 @@ struct Request {
     std::vector<std::pair<uint32_t,uint32_t>> changes;
     size_t cursor{};
 };
-struct Owned { Vehicle vehicle{}; uint64_t key{}; };
 Request work;
+std::vector<Owned> previousMembers;
 Owned previous;
 bool replace=true;
 uintptr_t ticket=0;
 bool busy() { return work.stage!=Stage::Idle; }
 void cancel() { ++ticket; work={}; }
-void reset() { cancel(); previous={}; replace=true; }
-void stop(const char* why) { cancel(); report("%s",why); }
+void reset() { cancel(); previous={}; previousMembers.clear(); replace=true; saveRig=false; }
+bool occupancyAvailable();
+int deleteOwned(Vehicle);
+bool emptyOwned(Owned o) {
+    return car(o.vehicle) && model(o.vehicle)==o.key && occupancyAvailable() &&
+        !VEHICLE::GET_PED_IN_VEHICLE_SEAT(o.vehicle,-1).valid() &&
+        !VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(o.vehicle);
+}
+void removeMembers(const std::vector<Owned>& members) {
+    for (auto it=members.rbegin();it!=members.rend();++it)
+        if (emptyOwned(*it)) deleteOwned(it->vehicle);
+}
+void stop(const char* why) {
+    if (!work.members.empty()) removeMembers(work.members);
+    cancel(); report("%s",why);
+}
 
 bool occupancyAvailable() {
     return nativeExists(0x8832864DA60C0E9Aull) && nativeExists(0x8F49AC9944BF22DDull);
@@ -99,20 +117,38 @@ bool nearbySpot(const float pos[4],Vector3& spot) {
     const float x=-std::sin(pos[3]),y=std::cos(pos[3]);
     const float ahead=work.original.valid()?8.f:5.f;
     const bool ground=nativeExists(0x9CE61954D5D63565ull);
+    auto level=[&](Vector3& point) {
+        if (!ground) return true;
+        alignas(16) float z[4]{},normal[4]{};
+        auto probe=point;
+        probe.z=1000.f;
+        if (!MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(probe,reinterpret_cast<Any>(z),reinterpret_cast<Any>(normal))) return true;
+        if (!std::isfinite(z[0]) || z[0]>pos[2]+1.25f || z[0]<pos[2]-4.f) return false;
+        point.z=z[0]+1.35f;
+        return true;
+    };
+    if (!work.record.rig.empty()) {
+        auto& t=work.record.rig.front();
+        for (float side:{8.f,-8.f,14.f,-14.f}) {
+            spot={pos[0]+y*side,pos[1]-x*side,pos[2]+0.35f,0};
+            if (!level(spot)) continue;
+            bool clear=true;
+            for (int i=0;i<=8;++i) {
+                auto point=spot;
+                point.x+=(y*t.x+x*t.y)*i/8.f;
+                point.y+=(-x*t.x+y*t.y)*i/8.f;
+                if ((i==8 && (!level(point) || std::abs(point.z-spot.z)>1.25f)) || MISC::IS_POSITION_OCCUPIED(point,3.f,FALSE,TRUE,TRUE,TRUE,FALSE,Entity{},FALSE)) {clear=false; break;}
+            }
+            if (clear) return true;
+        }
+        return false;
+    }
     const bool occupied=nativeExists(0xBC7CEFEA7DA35C12ull);
     const float offsets[][2]={{ahead,0},{0,6},{0,-6},{-8,0},{ahead,6},{ahead,-6},{-8,6},{-8,-6}};
     for (const auto& offset:offsets) {
         const float f=offset[0],r=offset[1];
         spot={pos[0]+x*f+y*r,pos[1]+y*f-x*r,pos[2]+0.35f,0};
-        if (ground) {
-            alignas(16) float z[4]{},normal[4]{};
-            auto probe=spot;
-            probe.z=1000.f;
-            if (MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(probe,reinterpret_cast<Any>(z),reinterpret_cast<Any>(normal))) {
-                if (!std::isfinite(z[0]) || z[0]>pos[2]+1.25f || z[0]<pos[2]-4.f) continue;
-                spot.z=z[0]+1.35f;
-            }
-        }
+        if (!level(spot)) continue;
         if (!occupied || !MISC::IS_POSITION_OCCUPIED(spot,3.f,FALSE,TRUE,TRUE,TRUE,FALSE,Entity{},FALSE)) return true;
     }
     return false;
@@ -128,12 +164,32 @@ void spawnJob(void* token) {
         return stop("Player unavailable. Spawn canceled.");
     uint64_t handle[2]{};
     Vector3 spot{};
-    if (!nearbySpot(pos,spot)) return stop("No clear spawn position. Move to open space.");
+    Vehicle parent{};
+    const auto index=work.members.size();
+    if (index) {
+        auto owned=work.members[index==1?0:1];
+        parent=owned.vehicle;
+        if (!car(parent) || model(parent)!=owned.key) return stop("Trailer setup changed.");
+        auto& child=work.record;
+        spot=ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(parent,{child.x,child.y,child.z,0});
+        pos[3]=ENTITY::GET_ENTITY_HEADING(parent)+child.yaw;
+    } else if (!nearbySpot(pos,spot)) return stop("No clear spawn position. Move to open space.");
     int rc=api->spawn_vehicle(c,work.record.key,spot.x,spot.y,spot.z,pos[3],handle);
     if (!api || generation!=ticket) return;
     if (rc==KEROSENE_LIMIT) return stop("Spawn limit reached. Clear unused vehicles first.");
     if (rc!=KEROSENE_OK || !(handle[0] || handle[1])) return stop("Spawn failed. Previous vehicle kept.");
     work.target=Vehicle{handle[0],handle[1]};
+    if (index || !work.record.rig.empty()) {
+        work.members.push_back({work.target,work.record.key});
+        if (index) {
+            auto& r=work.record;
+            if (!emptyOwned(work.members.back()) || !emptyOwned(work.members[index==1?0:1]))
+                return stop("Trailer setup unavailable.");
+            if (index==1) VEHICLE::ATTACH_VEHICLE_TO_TRAILER(parent,work.target,2.f);
+            else ENTITY::ATTACH_ENTITY_TO_ENTITY(work.target,parent,-1,{r.x,r.y,r.z,0},
+                {r.pitch,r.roll,r.yaw,0},FALSE,FALSE,FALSE,FALSE,2);
+        }
+    }
     work.stage=Stage::Init;
     work.timeout=12;
 }
@@ -148,6 +204,22 @@ void start(rr::Record r,Vehicle target={}) {
         if (kind>=0 && kind!=KEROSENE_ENTITY_VEHICLE) return report("This model is not a vehicle.");
     }
     const bool applying=target.valid();
+    if (!applying && !r.rig.empty()) {
+        if (!hasTrailerQuery() || !occupancyAvailable() || !nativeExists(0x7423906E9A963923ull) ||
+            !nativeExists(0x4F1ED7B7E7660CD7ull) || !nativeExists(0x91D0AAF83DCF226Aull) ||
+            !nativeExists(0xBC7CEFEA7DA35C12ull) || (r.rig.size()>1 &&
+            (!nativeExists(0x54F86920946442C7ull) || !nativeExists(0x6B68FAC1EAB5C3ADull))))
+            return report("Trailer restoration unavailable.");
+        for (auto& child:r.rig) {
+            if (child.gameBuild!=rr::build || !child.key ||
+                (child.model!=rr::hex(child.key,16) && api->model_key(c,child.model.c_str())!=child.key))
+                return report("Invalid trailer or cargo model.");
+            if (KEROSENE_API_HAS(api,model_kind) && api->model_kind) {
+                int kind=api->model_kind(c,child.key);
+                if (kind>=0 && kind!=KEROSENE_ENTITY_VEHICLE) return report("Invalid trailer or cargo type.");
+            }
+        }
+    }
     if (!applying && (!KEROSENE_API_HAS(api,get_player_position) || !api->spawn_vehicle || !api->get_player_position || !api->post_job))
         return report("Spawning is unavailable on this Kerosene build.");
     auto p=playerPed();
@@ -217,6 +289,11 @@ const char* replacePrevious() {
     if (VEHICLE::GET_VEHICLE_NUMBER_OF_PASSENGERS(old)!=0 || (driver.valid() && driver!=work.player))
         return " Previous occupied, kept.";
     // The old driver seat may briefly still reference the player.
+    if (!driver.valid() && !previousMembers.empty()) {
+        for (auto o:previousMembers) if (car(o.vehicle) && !emptyOwned(o)) return " Previous rig occupied or changed, kept.";
+        removeMembers(previousMembers);
+        previousMembers.clear();
+    }
     const int result=driver.valid()?KEROSENE_ERROR:deleteOwned(old);
     if (result==KEROSENE_OK) return " Previous removed.";
     if (result==KEROSENE_ERROR && ++work.cleanupAttempts<5) {
@@ -233,10 +310,14 @@ void finish() {
         outcome=replacePrevious();
         if (!outcome) return;
         previous={work.target,work.record.key};
+        previousMembers.clear();
+        if (!work.members.empty()) previousMembers.assign(work.members.begin()+1,work.members.end());
     }
     tracking::watch={};
     versions::refresh(nullptr);
-    if (partial()) report("Partial restore: %d slots, %d loose parts unverified%s%s.%s",work.missedSlots,work.missedParts,
+    if (!work.members.empty()) report("%s restored%s.%s",loadLabel(work.record).c_str(),
+        work.rigPartial || !work.record.complete?" (partial parts)":"",outcome);
+    else if (partial()) report("Partial restore: %d slots, %d loose parts unverified%s%s.%s",work.missedSlots,work.missedParts,
         work.kitFailed?", kit":"",work.presetFailed?", preset":"",outcome);
     else report("%s. Saved parts checked%s.%s",work.applying?"Build applied":"Driver seat confirmed",
         work.record.complete?"":" (partial source)",outcome);
@@ -311,6 +392,28 @@ void tick(Ped p,Vehicle current,double dt) {
         }
         if (work.applying) return finish();
         VEHICLE::SET_VEHICLE_DIRT_LEVEL(v,0.f);
+        if (!work.members.empty()) {
+            work.rigPartial |= partial();
+            const auto n=work.members.size();
+            if (n==1) work.root=std::move(work.record);
+            if (n>=2 && trailerOf(work.members[0].vehicle)!=work.members[1].vehicle)
+                return stop("Could not hitch trailer. Try level ground.");
+            for (size_t i=2;i<n;++i)
+                if (!ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY(work.members[i].vehicle,work.members[1].vehicle))
+                    return stop("Could not secure cargo.");
+            if (n<=work.root.rig.size()) {
+                work.record=work.root.rig[n-1];
+                work.stage=Stage::Queued;
+                work.timeout=30;
+                work.retries=work.missedParts=work.missedSlots=0;
+                work.revisited=work.kitFailed=work.presetFailed=false;
+                if (api->post_job(api->context,"Rare Rides trailer",spawnJob,reinterpret_cast<void*>(++ticket))!=KEROSENE_OK)
+                    stop("Trailer spawn queue busy.");
+                return;
+            }
+            work.record=std::move(work.root);
+            work.target=work.members.front().vehicle;
+        }
         work.stage=Stage::Seat;
         work.timeout=3;
         return;
